@@ -1,9 +1,9 @@
-# Sürüm notları
+# Changelog
 
 ## 0.1.0
 
-- Google OAuth ile tek kanala bağlanan yerel stdio MCP sunucusu.
-- Kanal envanteri, içerik takvimi, özel video yükleme ve onaylı yayın zamanlama.
-- Kapak, altyazı, oynatma listesi ve yorum işlemleri.
-- Kanal analitiği ve canlı yayın listesi.
-- SQLite işlem kaydı, yerel onay CLI'ı ve Google hesabı gerektirmeyen MCP entegrasyon testi.
+- Local stdio MCP server for one YouTube channel with Google OAuth.
+- Channel inventory, content calendar, private uploads, and operator-approved publishing and scheduling.
+- Thumbnail, caption, playlist, and comment operations.
+- Channel analytics and live broadcast listing.
+- SQLite operation history, local approval CLI, and an MCP integration test that runs without Google credentials.

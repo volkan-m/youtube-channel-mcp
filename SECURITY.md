@@ -1,7 +1,7 @@
-# Güvenlik
+# Security
 
-OAuth bilgilerini `.env` veya işletim sistemi ortamında tut. Yerel SQLite veritabanı yenileme tokenını içerir. Veritabanını, medya dosyalarını ve Google kimlik bilgilerini depoya ekleme veya hata bildirimine iliştirme.
+Store OAuth credentials in `.env` or the process environment. The local SQLite database contains a refresh token. Keep the database, media files, and Google credentials out of the repository and issue attachments.
 
-Yerel onay komutunu yalnızca kanal operatörü çalıştırmalı. MCP ile aynı kullanıcı hesabında serbest kabuk erişimi olan bir ajan yerel onay veritabanına erişebilir. Böyle bir ajana bu hesabın kabuk erişimini verme.
+Only the channel operator should run the local approval command. An agent with unrestricted shell access under the same operating system account can access the local approval database. Restrict its shell and filesystem access if you need to enforce operator approval.
 
-Bir güvenlik açığı bulursan depo sahibine özel kanaldan bildir. Tekrarlama adımlarını, etkilenen sürümü ve etkiyi yaz. Gerçek token veya özel kanal verisi paylaşma. Bir OAuth sırrı veya token sızarsa Google hesabından erişimi iptal et ve ilgili kimlik bilgilerini yenile.
+Report vulnerabilities privately to the repository owner. Include reproduction steps, the affected version, and the impact. Omit real tokens and private channel data. If a token or OAuth secret is exposed, revoke access in your Google account and rotate the affected credentials.

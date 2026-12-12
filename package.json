@@ -1,7 +1,7 @@
 {
   "name": "youtube-channel-mcp",
   "version": "0.1.0",
-  "description": "YouTube kanal yönetimi için yerel MCP sunucusu",
+  "description": "Local MCP server for YouTube channel management, publishing workflows, and analytics",
   "scripts": {
     "test": "node --test",
     "start": "node src/server.mjs",

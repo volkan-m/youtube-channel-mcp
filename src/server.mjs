@@ -26,12 +26,12 @@ function tool(name, summary, inputSchema, fn, annotations = readOnly) {
     try {
       return { content: [{ type: 'text', text: JSON.stringify(await fn(input), null, 2) }] };
     } catch (error) {
-      // Google istemcisinin hata nesnesi yetkilendirme başlıkları içerebilir.
+      // Google client errors may contain authorization headers.
       const apiError = error.response?.data?.error;
       const reason = typeof apiError === 'object' ? apiError.errors?.[0]?.reason : undefined;
       const message = error.response
-        ? `Google API hatası (${error.response.status ?? 'bilinmiyor'})${reason ? `: ${reason}` : ''}.`
-        : error instanceof OperationError ? error.message : 'İşlem tamamlanamadı. Yerel yapılandırmayı ve bağlantıyı kontrol et.';
+        ? `Google API error (${error.response.status ?? 'unknown'})${reason ? `: ${reason}` : ''}.`
+        : error instanceof OperationError ? error.message : 'The operation failed. Check the local configuration and connection.';
       return { isError: true, content: [{ type: 'text', text: message }] };
     }
   });
@@ -41,30 +41,30 @@ class OperationError extends Error {}
 
 async function channel(data) {
   const { data: result } = await data.channels.list({ mine: true, part: ['id', 'snippet', 'contentDetails', 'statistics'], maxResults: 50 });
-  if (result.items?.length !== 1) throw new OperationError('Bu bağlantı tam olarak bir YouTube kanalı döndürmeli.');
+  if (result.items?.length !== 1) throw new OperationError('The connection must return exactly one YouTube channel.');
   const current = result.items[0];
   const expected = process.env.YOUTUBE_CHANNEL_ID;
-  if (expected && current.id !== expected) throw new OperationError('Bağlı kanal YOUTUBE_CHANNEL_ID ile eşleşmiyor.');
+  if (expected && current.id !== expected) throw new OperationError('The connected channel does not match YOUTUBE_CHANNEL_ID.');
   return current;
 }
 
 async function ownVideo(data, channelId, video, parts = ['snippet', 'status']) {
   const { data: result } = await data.videos.list({ id: [video], part: [...new Set(['snippet', ...parts])] });
   const item = result.items?.[0];
-  if (!item || item.snippet?.channelId !== channelId) throw new OperationError('Video bağlı kanala ait değil veya erişilemiyor.');
+  if (!item || item.snippet?.channelId !== channelId) throw new OperationError('The video is inaccessible or belongs to another channel.');
   return item;
 }
 
 async function media(path, types) {
-  if (!process.env.YOUTUBE_MEDIA_ROOT) throw new OperationError('YOUTUBE_MEDIA_ROOT tanımlanmalı.');
+  if (!process.env.YOUTUBE_MEDIA_ROOT) throw new OperationError('Set YOUTUBE_MEDIA_ROOT before using media tools.');
   const root = await realpath(process.env.YOUTUBE_MEDIA_ROOT);
   const target = await realpath(resolve(root, path));
   const rel = relative(root, target);
   if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel) || !(await stat(target)).isFile()) {
-    throw new OperationError('Dosya izin verilen medya klasöründe olmalı.');
+    throw new OperationError('The file must be inside the configured media directory.');
   }
   const mimeType = types[extname(target).toLowerCase()];
-  if (!mimeType) throw new OperationError('Bu dosya uzantısı desteklenmiyor.');
+  if (!mimeType) throw new OperationError('This file extension is unsupported.');
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(target)) hash.update(chunk);
   return { path: rel, mimeType, hash: hash.digest('hex') };
@@ -89,9 +89,9 @@ const actionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('comment_moderate'), videoId, commentId: id, status: z.enum(['heldForReview', 'published', 'rejected']) }),
 ]);
 
-tool('channel_overview', 'Bağlı YouTube kanalının bilgilerini ve istatistiklerini gösterir.', {}, async () => channel(clients().data));
+tool('channel_overview', 'Shows details and statistics for the connected YouTube channel.', {}, async () => channel(clients().data));
 
-tool('video_list', 'Bağlı kanalın yüklemelerini sayfalı olarak listeler.', { pageToken: page }, async ({ pageToken }) => {
+tool('video_list', 'Lists uploads for the connected channel with pagination.', { pageToken: page }, async ({ pageToken }) => {
   const { data } = clients();
   const current = await channel(data);
   return (await data.playlistItems.list({
@@ -99,28 +99,28 @@ tool('video_list', 'Bağlı kanalın yüklemelerini sayfalı olarak listeler.', 
   })).data;
 });
 
-tool('video_status', 'Videonun görünürlüğünü, işleme durumunu ve yayın zamanını döndürür.', { videoId }, async input => {
+tool('video_status', 'Returns video visibility, processing status, and scheduled publish time.', { videoId }, async input => {
   const { data } = clients();
   return ownVideo(data, (await channel(data)).id, input.videoId, ['status', 'processingDetails']);
 });
 
-tool('playlist_list', 'Bağlı kanalın oynatma listelerini listeler.', { pageToken: page }, async ({ pageToken }) => {
+tool('playlist_list', 'Lists playlists for the connected channel.', { pageToken: page }, async ({ pageToken }) => {
   const { data } = clients();
   const current = await channel(data);
   return (await data.playlists.list({ channelId: current.id, part: ['snippet', 'status', 'contentDetails'], maxResults: 50, pageToken })).data;
 });
 
-tool('comment_list', 'Bir videonun yorumlarını ve mevcut yanıt özetlerini listeler.', { videoId, pageToken: page }, async input => {
+tool('comment_list', 'Lists video comments and available replies.', { videoId, pageToken: page }, async input => {
   const { data } = clients();
   await ownVideo(data, (await channel(data)).id, input.videoId);
   return (await data.commentThreads.list({ ...input, part: ['snippet', 'replies'], maxResults: 50, textFormat: 'plainText' })).data;
 });
 
-tool('analytics_report', 'Kanal performansını seçilen tarih aralığı için sorgular.', {
+tool('analytics_report', 'Queries channel performance for the selected date range.', {
   startDate: date, endDate: date, videoId: videoId.optional(), report: z.enum(['daily', 'traffic', 'retention']).default('daily'),
 }, async ({ startDate, endDate, videoId, report }) => {
-  if (endDate < startDate) throw new OperationError('Bitiş tarihi başlangıçtan önce olamaz.');
-  if (report === 'retention' && !videoId) throw new OperationError('İzleyici tutma raporu tek video gerektirir.');
+  if (endDate < startDate) throw new OperationError('The end date must be on or after the start date.');
+  if (report === 'retention' && !videoId) throw new OperationError('The retention report requires a single video ID.');
   const { data, analytics } = clients();
   const current = await channel(data);
   const reports = {
@@ -135,17 +135,17 @@ tool('analytics_report', 'Kanal performansını seçilen tarih aralığı için 
   })).data;
 });
 
-tool('content_plan_list', 'Yerel içerik takvimini tarihe göre listeler.', {}, async () =>
+tool('content_plan_list', 'Lists the local content calendar in date order.', {}, async () =>
   db.prepare('SELECT * FROM content_plan ORDER BY planned_at IS NULL, planned_at, updated DESC LIMIT 100').all());
 
-tool('content_plan_save', 'İçerik fikrini veya yayın planını yerel takvime kaydeder.', {
+tool('content_plan_save', 'Saves an idea or publishing plan to the local calendar.', {
   planId: z.uuid().optional(), title, format: z.enum(['video', 'short', 'live']),
   notes: z.string().max(8000).default(''), plannedAt: dateTime.optional(),
   status: z.enum(['idea', 'production', 'ready', 'scheduled', 'published']).default('idea'),
   videoId: videoId.optional(),
 }, async input => {
   const planId = input.planId ?? randomUUID();
-  if (input.planId && !db.prepare('SELECT 1 FROM content_plan WHERE id=?').get(planId)) throw new OperationError('İçerik planı bulunamadı.');
+  if (input.planId && !db.prepare('SELECT 1 FROM content_plan WHERE id=?').get(planId)) throw new OperationError('Content plan not found.');
   const planned = input.plannedAt ? new Date(input.plannedAt).toISOString() : null;
   const updated = new Date().toISOString();
   db.prepare(`INSERT INTO content_plan VALUES (?,?,?,?,?,?,?,?)
@@ -155,7 +155,7 @@ tool('content_plan_save', 'İçerik fikrini veya yayın planını yerel takvime 
   return db.prepare('SELECT * FROM content_plan WHERE id=?').get(planId);
 }, { readOnlyHint: false, destructiveHint: false, openWorldHint: false });
 
-tool('live_broadcast_list', 'Bağlı kanalın canlı yayın kayıtlarını listeler.', {
+tool('live_broadcast_list', 'Lists live broadcasts for the connected channel.', {
   status: z.enum(['all', 'active', 'completed', 'upcoming']).default('upcoming'), pageToken: page,
 }, async ({ status, pageToken }) => {
   const { data } = clients();
@@ -165,7 +165,7 @@ tool('live_broadcast_list', 'Bağlı kanalın canlı yayın kayıtlarını liste
   })).data;
 });
 
-tool('action_draft', 'YouTube yazma işlemi için yerel onay taslağı oluşturur.', { action: actionSchema }, async ({ action }) => {
+tool('action_draft', 'Creates a draft for local approval of a YouTube write operation.', { action: actionSchema }, async ({ action }) => {
   const { data } = clients();
   const current = await channel(data);
   if (action.videoId) await ownVideo(data, current.id, action.videoId);
@@ -176,7 +176,7 @@ tool('action_draft', 'YouTube yazma işlemi için yerel onay taslağı oluşturu
   return draft;
 }, { readOnlyHint: false, destructiveHint: false, openWorldHint: false });
 
-tool('draft_list', 'Yerel YouTube işlem taslaklarının durumlarını gösterir.', {}, async () =>
+tool('draft_list', 'Shows the status of local YouTube operation drafts.', {}, async () =>
   db.prepare('SELECT id, channel, action, status, created, result FROM drafts ORDER BY created DESC LIMIT 50').all());
 
 async function execute(data, current, action, asset) {
@@ -184,7 +184,7 @@ async function execute(data, current, action, asset) {
   let attached;
   if (asset) {
     const checked = await media(asset.path, mediaTypes[action.type]);
-    if (checked.hash !== asset.hash) throw new OperationError('Dosya onaydan sonra değişmiş.');
+    if (checked.hash !== asset.hash) throw new OperationError('The file changed after approval.');
     attached = { mimeType: checked.mimeType, body: createReadStream(resolve(process.env.YOUTUBE_MEDIA_ROOT, checked.path)) };
   }
 
@@ -198,7 +198,7 @@ async function execute(data, current, action, asset) {
       const claim = db.prepare("INSERT OR IGNORE INTO uploads VALUES (?,?,'running',NULL)").run(current.id, asset.hash);
       if (!claim.changes) {
         attached.body.destroy();
-        throw new OperationError('Aynı dosya için önceki yükleme sonucu belirsiz. Yeniden yüklemeden önce Studio’yu kontrol et.');
+        throw new OperationError('The previous upload outcome is unclear. Check YouTube Studio before uploading again.');
       }
       try {
         const { data: uploaded } = await data.videos.insert({
@@ -209,7 +209,7 @@ async function execute(data, current, action, asset) {
           },
           media: attached, notifySubscribers: false,
         }, { retry: false });
-        if (!uploaded.id) throw new OperationError('YouTube video kimliği döndürmedi.');
+        if (!uploaded.id) throw new OperationError('YouTube did not return a video ID.');
         db.prepare("UPDATE uploads SET status='done',video=? WHERE channel=? AND hash=?").run(uploaded.id, current.id, asset.hash);
         return { videoId: uploaded.id, status: uploaded.status };
       } finally {
@@ -228,11 +228,11 @@ async function execute(data, current, action, asset) {
     case 'publish':
     case 'schedule': {
       if (item.processingDetails?.processingStatus !== 'succeeded' && item.status?.uploadStatus !== 'processed') {
-        throw new OperationError('Video işleme tamamlanmadan yayınlanamaz.');
+        throw new OperationError('Wait for video processing to finish before publishing.');
       }
       const old = item.status;
       if (action.type === 'schedule' && (old.privacyStatus !== 'private' || Date.parse(action.publishAt) <= Date.now())) {
-        throw new OperationError('Zamanlama için video özel olmalı ve tarih gelecekte olmalı.');
+        throw new OperationError('Scheduling requires a private video and a future publish time.');
       }
       const status = {
         privacyStatus: action.type === 'schedule' ? 'private' : action.visibility,
@@ -260,7 +260,7 @@ async function execute(data, current, action, asset) {
       }, { retry: false })).data;
     case 'playlist_add': {
       const playlist = (await data.playlists.list({ id: [action.playlistId], part: ['snippet'] })).data.items?.[0];
-      if (playlist?.snippet?.channelId !== current.id) throw new OperationError('Oynatma listesi bağlı kanala ait değil.');
+      if (playlist?.snippet?.channelId !== current.id) throw new OperationError('The playlist belongs to another channel.');
       const existing = (await data.playlistItems.list({ playlistId: action.playlistId, videoId: action.videoId, part: ['id'] })).data.items?.[0];
       if (existing) return existing;
       return (await data.playlistItems.insert({
@@ -271,7 +271,7 @@ async function execute(data, current, action, asset) {
     case 'comment_moderate': {
       const commentId = action.type === 'comment_reply' ? action.parentId : action.commentId;
       const comment = (await data.comments.list({ id: [commentId], part: ['snippet'] })).data.items?.[0];
-      if (comment?.snippet?.videoId !== action.videoId) throw new OperationError('Yorum belirtilen videoya ait değil.');
+      if (comment?.snippet?.videoId !== action.videoId) throw new OperationError('The comment belongs to another video.');
       if (action.type === 'comment_moderate') {
         await data.comments.setModerationStatus({ id: [commentId], moderationStatus: action.status });
         return { commentId, status: action.status };
@@ -283,14 +283,14 @@ async function execute(data, current, action, asset) {
   }
 }
 
-tool('execute_approved', 'Yerel CLI üzerinden onaylanmış taslağı bağlı YouTube kanalında bir kez uygular.', { draftId: z.uuid() }, async ({ draftId }) => {
+tool('execute_approved', 'Executes a locally approved draft once on the connected YouTube channel.', { draftId: z.uuid() }, async ({ draftId }) => {
   const row = db.prepare('SELECT * FROM drafts WHERE id=?').get(draftId);
-  if (!row || row.status !== 'approved') throw new OperationError('Bu taslak yerel CLI üzerinden onaylanmalı.');
+  if (!row || row.status !== 'approved') throw new OperationError('Approve this draft through the local CLI before executing it.');
   const { data } = clients();
   const current = await channel(data);
-  if (current.id !== row.channel) throw new OperationError('Onaylı taslağın hedef kanalı bağlı kanalla eşleşmiyor.');
+  if (current.id !== row.channel) throw new OperationError('The approved draft targets a different channel.');
   const claim = db.prepare("UPDATE drafts SET status='running' WHERE id=? AND status='approved'").run(draftId);
-  if (!claim.changes) throw new OperationError('Taslak zaten işleniyor.');
+  if (!claim.changes) throw new OperationError('This draft is already being processed.');
   try {
     const { action, asset } = JSON.parse(row.payload);
     const result = await execute(data, current, action, asset);

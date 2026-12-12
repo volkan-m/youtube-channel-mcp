@@ -35,7 +35,7 @@ export const scopes = [
 export function oauth() {
   const { YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET } = process.env;
   if (!YOUTUBE_CLIENT_ID || !YOUTUBE_CLIENT_SECRET) {
-    throw new Error('YOUTUBE_CLIENT_ID ve YOUTUBE_CLIENT_SECRET gerekli.');
+    throw new Error('YOUTUBE_CLIENT_ID and YOUTUBE_CLIENT_SECRET are required.');
   }
   return new google.auth.OAuth2(YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET);
 }
@@ -49,7 +49,7 @@ export function saveToken(token) {
 export function clients() {
   const auth = oauth();
   const saved = db.prepare('SELECT token FROM credentials WHERE id=1').get();
-  if (!saved) throw new Error('Önce npm run auth ile Google hesabını bağla.');
+  if (!saved) throw new Error('Run npm run auth to connect your Google account.');
   auth.setCredentials(JSON.parse(saved.token));
   auth.on('tokens', saveToken);
   return {

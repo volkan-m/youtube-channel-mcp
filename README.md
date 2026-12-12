@@ -1,10 +1,10 @@
-# YouTube Kanal Yönetimi MCP
+# YouTube Channel MCP
 
-Tek bir YouTube kanalı için yerel stdio MCP sunucusu. Kanal envanteri, içerik takvimi, özel video yükleme, yayın zamanlama, altyazı ve kapak yükleme, oynatma listeleri, yorum bakımı, canlı yayın listesi ve analitik sunar.
+A local stdio MCP server for managing one YouTube channel. Browse videos and playlists, maintain a content calendar, upload private videos, schedule releases, add thumbnails and captions, manage comments, list live broadcasts, and query channel analytics.
 
-## Kurulum
+## Setup
 
-Node.js 22.13+ ve npm gerekir.
+Requires Node.js 22.13 or later and npm.
 
 ```bash
 npm ci
@@ -12,65 +12,63 @@ npm run check
 npm test
 ```
 
-Google Cloud projesinde YouTube Data API v3 ve YouTube Analytics API'yi etkinleştir. OAuth istemcisi olarak **Desktop app** oluştur. İstemci kimliği ve sırrını aşağıdaki ortam değişkenleriyle ver. Değerleri sürüm kontrolü dışında tut. Yerel yapılandırma için `cp .env.example .env` ile başlayabilirsin.
+Enable **YouTube Data API v3** and **YouTube Analytics API** in a Google Cloud project, then create a **Desktop app** OAuth client. For local configuration, copy `.env.example` to `.env` and fill in the values below. Keep credentials out of version control.
 
-| Değişken | Kullanım |
+| Variable | Purpose |
 |---|---|
-| `YOUTUBE_CLIENT_ID` | Google OAuth istemci kimliği |
-| `YOUTUBE_CLIENT_SECRET` | Google OAuth istemci sırrı |
-| `YOUTUBE_CHANNEL_ID` | İsteğe bağlı sabit kanal kimliği. Yazma işlemlerinde hedefi sınırlandırmak için önerilir. |
-| `YOUTUBE_MEDIA_ROOT` | MCP'nin yükleyebileceği yerel dosyaların kök dizini |
-| `XDG_DATA_HOME` | İsteğe bağlı veri kökü. Varsayılan `~/.local/share`. |
+| `YOUTUBE_CLIENT_ID` | Google OAuth client ID |
+| `YOUTUBE_CLIENT_SECRET` | Google OAuth client secret |
+| `YOUTUBE_CHANNEL_ID` | Optional channel ID. Set it to restrict operations to a specific channel. |
+| `YOUTUBE_MEDIA_ROOT` | Directory containing the local files the server may upload |
+| `XDG_DATA_HOME` | Optional data directory. Defaults to `~/.local/share`. |
 
-Değişkenler kabukta tanımlıysa `npm run auth`, bir `.env` dosyası kullanıyorsan proje klasöründe `node --env-file=.env src/auth.mjs` çalıştır, terminaldeki Google bağlantısını aç ve hedef kanalı seç. Yerel geri dönüş adresi yalnızca loopback arayüzünde dinler. Kimlik bilgileri ve iş durumu yerel kullanıcıya ait SQLite veritabanında saklanır.
+Run `npm run auth` if the variables are exported in your shell. If you use an `.env` file, run `node --env-file=.env src/auth.mjs` from the project directory. Open the Google authorization URL printed in your terminal and select the target channel. The callback listens on the loopback interface. Credentials and operation state are stored in a local SQLite database.
 
-MCP istemcisine stdio sunucusunu ekle. Mutlak proje yolunu ve aynı ortam değişkenlerini geçir.
+Add the stdio server to your MCP client using the absolute project path and the same environment variables. A typical configuration looks like this:
 
 ```json
 {
   "mcpServers": {
     "youtube-channel": {
       "command": "node",
-      "args": ["/mutlak/yol/youtube-channel-mcp/src/server.mjs"]
+      "args": ["/absolute/path/youtube-channel-mcp/src/server.mjs"]
     }
   }
 }
 ```
 
-MCP istemcisi kabuk değişkenlerini devralmıyorsa `args` dizisinin başına `--env-file=/mutlak/yol/youtube-channel-mcp/.env` ekle. Kimlik bilgilerini örnek MCP yapılandırmasına yazma.
+If your MCP client does not inherit exported variables, prepend `--env-file=/absolute/path/youtube-channel-mcp/.env` to the `args` array. Keep credentials in the environment file.
 
-## Yayın akışı
+## Publishing workflow
 
-1. `channel_overview` ile bağlı kanalı doğrula.
-2. `content_plan_save` ile yerel takvime içerik ekle.
-3. `action_draft` aracıyla `upload` taslağı oluştur. Dosya yolu medya köküne göre verilebilir. Hedef kitle için `madeForKids` açıkça belirtilir.
-4. Taslağı terminalde incele ve onayla.
+1. Call `channel_overview` to verify the connected channel.
+2. Add the video to the local calendar with `content_plan_save`.
+3. Use `action_draft` with the `upload` action. The file path can be relative to `YOUTUBE_MEDIA_ROOT`. Set `madeForKids` explicitly.
+4. Review and approve the draft in your terminal.
 
    ```bash
-   npm run approval -- show TASLAK_ID
-   npm run approval -- approve TASLAK_ID
+   npm run approval -- show DRAFT_ID
+   npm run approval -- approve DRAFT_ID
    ```
 
-5. MCP istemcisinden `execute_approved` çağır. Video özel görünürlükle yüklenir.
-6. `video_status` ile işlenmesini kontrol et. Gerekirse `thumbnail`, `caption` ve `playlist_add` taslaklarını ayrı oluştur.
-7. `schedule` için saat dilimi içeren ISO 8601 tarihi, `publish` için görünürlük ver. Her biri aynı terminal onayından geçer.
-8. `analytics_report` ile günlük performans, trafik kaynakları veya tek videonun izleyici tutma raporunu al.
+5. Call `execute_approved` from the MCP client. The video uploads with private visibility.
+6. Check processing with `video_status`. Create separate `thumbnail`, `caption`, and `playlist_add` drafts as needed.
+7. For `schedule`, use an ISO 8601 timestamp with a time zone. For `publish`, choose the visibility. Each action requires terminal approval.
+8. Use `analytics_report` for daily performance, traffic sources, or audience retention for a single video.
 
-`action_draft` ayrıca `metadata`, `playlist_create`, `comment_reply` ve `comment_moderate` işlemlerini destekler. `draft_list` işlem durumlarını gösterir.
+`action_draft` also supports `metadata`, `playlist_create`, `comment_reply`, and `comment_moderate`. Use `draft_list` to check operation status.
 
-## Çalışma sınırları
+## Operational notes
 
-- `npm run approval -- list` ile yerel işlemler incelenebilir. Uzak yazma hatasında taslak `needs_review` olur. Süreç yazma sırasında kapanırsa kayıt `running` kalabilir. Tekrar işlem oluşturmadan önce Studio'daki sonucu kontrol et.
-- Yükleme dosya özeti ve kanal kimliğiyle eşleştirilir. Aynı başarılı yükleme tekrar çağrıldığında önceki video kimliği döner. Kimliği alınamayan yükleme belirsiz sayılır.
-- Bu sürüm standart video yükleme kullanır. Kesintiden sonra otomatik sürdürme, arka plan zamanlayıcısı, gelir raporu ve canlı yayın yazma işlemleri sonraki kapsamdır. Kabul edilen yayın takvimini YouTube yürütür.
-- Onay komutu kullanıcıya ayrılmıştır. Bu CLI'ı çalıştırabilen genel kabuk erişimini onaysız çalışan ajana verme.
+- Use `npm run approval -- list` to review local operations. A failed remote write puts the draft in `needs_review`. A process that exits during a write may leave it in `running`. Check the outcome in YouTube Studio before creating a replacement draft.
+- Uploads are keyed by file hash and channel ID. Repeating a successful upload returns the original video ID. An upload with no confirmed video ID needs manual review.
+- This release uses standard video uploads. Resumable uploads, a background scheduler, revenue reports, and live broadcast write operations are planned. YouTube runs accepted publishing schedules.
+- The terminal approval command is reserved for the channel operator. See [Security](SECURITY.md) for the trust boundary.
 
-## GitHub ve geliştirme
+## Development
 
-- [Katkı rehberi](CONTRIBUTING.md)
-- [Güvenlik ve gizli bilgiler](SECURITY.md)
-- [Sürüm notları](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security](SECURITY.md)
+- [Changelog](CHANGELOG.md)
 
-İlk gönderimden önce `git status --short --untracked-files=all` ile dosyaları gözden geçir. GitHub deposunu oluşturduktan sonra URL'yi `origin` olarak ekleyebilirsin. CI, Node.js 22 ve 24 üzerinde kurulum, sözdizimi ve MCP entegrasyon testini çalıştırır.
-
-Lisans seçimi depo sahibine aittir.
+CI installs dependencies, checks syntax, and runs the MCP integration test on Node.js 22 and 24. The test does not require Google credentials.
